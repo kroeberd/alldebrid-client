@@ -32,7 +32,7 @@ click==8.3.3
     # via uvicorn
 coverage==7.14.0
     # via pytest-cov
-fastapi==0.136.1
+fastapi==0.136.3
     # via -r requirements.in
 frozenlist==1.8.0
     # via
@@ -82,7 +82,7 @@ pytest==9.0.3
     #   -r requirements-dev.in
     #   pytest-asyncio
     #   pytest-cov
-pytest-asyncio==1.3.0
+pytest-asyncio==1.4.0
     # via -r requirements-dev.in
 pytest-cov==7.1.0
     # via -r requirements-dev.in
@@ -90,7 +90,7 @@ python-dotenv==1.2.2
     # via
     #   pydantic-settings
     #   uvicorn
-python-multipart==0.0.29
+python-multipart==0.0.30
     # via -r requirements.in
 pyyaml==6.0.3
     # via uvicorn
@@ -111,7 +111,7 @@ typing-inspection==0.4.2
     #   fastapi
     #   pydantic
     #   pydantic-settings
-uvicorn==0.47.0
+uvicorn==0.48.0
     # via -r requirements.in
 uvloop==0.22.1 ; sys_platform != "win32"
     # via
