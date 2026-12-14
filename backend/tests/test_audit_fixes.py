@@ -36,3 +36,9 @@ def test_qbit_category_comes_from_label():
     from api.qbit import _torrent_row_to_qbit
     out = _torrent_row_to_qbit({"hash": "a" * 40, "status": "completed", "label": "tv", "source": "qbit"})
     assert out["category"] == "tv"
+
+
+def test_qbit_info_excludes_deleted_rows():
+    import inspect
+    from api import qbit
+    assert "status != 'deleted'" in inspect.getsource(qbit.qbit_torrents_info)

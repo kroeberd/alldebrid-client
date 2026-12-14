@@ -18,6 +18,8 @@ Audit follow-up (security review + log analysis). Minimal patches only.
 - **Root cause of "magnet add failed: name 'sanitize_log_value' is not defined":** `services/manager_v2.py` and `services/rules.py` called `sanitize_log_value` without importing it. The NameError fired right after the AllDebrid upload, so the magnet was added there but the client answered `Fails.` (HTTP 400).
 - Same class of bug, found with a static undefined-name scan: `Aria2ConnectionError` (not imported, `manager_v2`), `_sanitize_error` (only exists in `api/routes.py`, now `sanitize_exception`), `COLOR_WARN` (is `COLOR_WARNING`, `notifications.py`). Each would raise `NameError` on its error path.
 
+- `GET /torrents/info` (and `/sync/maindata`) also returned torrents with `status='deleted'` as `missingFiles`, so items removed in the Sonarr/Radarr queue kept coming back. They are now excluded. Together with the working `/torrents/delete` (see above) a removal in the *arr queue now sticks; re-adding the same release revives the row via the existing upsert.
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 

@@ -233,7 +233,9 @@ async def qbit_torrents_info(
     hashes:   Optional[str] = Query(None),
 ):
     """Return all (or filtered) torrents as qBittorrent torrent-info objects."""
-    clauses = []
+    # Torrents removed via /torrents/delete are kept as status='deleted' rows (history);
+    # they must not be reported, otherwise Sonarr/Radarr show them in the queue again.
+    clauses = ["status != 'deleted'"]
     params: list = []
 
     # Hash filter (pipe-separated)
