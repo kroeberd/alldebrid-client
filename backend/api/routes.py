@@ -169,9 +169,22 @@ def _is_public_url(url: str) -> bool:
 
 # ── Settings ───────────────────────────────────────────────────────────────────
 
+_SECRET_MASK = "********"
+_SECRET_HINTS = ("api_key", "secret", "password", "token", "webhook")
+
+
+def _secret_fields(fields) -> list:
+    """Setting names holding credentials; webhook URLs embed tokens too."""
+    return [f for f in fields if any(h in f for h in _SECRET_HINTS)
+            and f != "extraction_password" and not f.endswith(("_enabled", "_events"))]
+
+
 @router.get("/settings")
 async def get_settings_ep():
     data = get_settings().model_dump()
+    for f in _secret_fields(data):
+        if isinstance(data[f], str) and data[f]:
+            data[f] = _SECRET_MASK
     env_db_type = os.getenv("DB_TYPE", "").strip()
     if env_db_type == "postgres_internal":
         data["db_type"] = "postgres_internal"
@@ -241,6 +254,11 @@ async def version_check():
 @router.put("/settings")
 async def update_settings(new: AppSettings):
     previous = get_settings()
+    # Masked secrets round-trip from GET /settings: keep the stored value.
+    keep = {f: getattr(previous, f) for f in _secret_fields(type(new).model_fields)
+            if getattr(new, f, None) == _SECRET_MASK}
+    if keep:
+        new = new.model_copy(update=keep)
     env_db_type = os.getenv("DB_TYPE", "").strip()
     if env_db_type == "postgres_internal":
         new = new.model_copy(update={"db_type": "postgres"})
@@ -2379,9 +2397,9 @@ async def get_mediainfo_endpoint(path: str = Query(..., description="Local file 
     from pathlib import Path as _Path
     # Security: only allow paths inside configured download folder
     cfg = load_settings()
-    dl_root = str(_Path(getattr(cfg, "download_folder", "/download")).resolve())
+    dl_root = _Path(getattr(cfg, "download_folder", "/download")).resolve()
     resolved = str(_Path(path).resolve())
-    if not resolved.startswith(dl_root):
+    if not _Path(resolved).is_relative_to(dl_root):
         raise HTTPException(403, "Path outside download folder")
     if not _Path(resolved).is_file():
         raise HTTPException(404, "File not found")
@@ -2399,8 +2417,15 @@ async def test_webhook(body: dict):
     """
     url    = str(body.get("url") or "")
     secret = str(body.get("secret") or "")
+    # The UI only ever sees masked secrets; resolve them from the stored config.
+    if url == _SECRET_MASK:
+        url = str(get_settings().webhook_on_complete or "")
+    if secret == _SECRET_MASK:
+        secret = str(get_settings().webhook_secret or "")
     if not url:
         raise HTTPException(400, "url is required")
+    if not url.lower().startswith(("http://", "https://")):
+        raise HTTPException(400, "url must start with http:// or https://")
     from services.webhook_actions import fire, EVENT_COMPLETE
     ok = await fire(
         EVENT_COMPLETE,

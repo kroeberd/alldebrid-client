@@ -7,7 +7,7 @@ as if it were a standard qBittorrent instance. Configure in *arr:
     Download client: qBittorrent
     Host:            <your-host>
     Port:            <your-port>
-    Category:        (any — stored but not used for routing)
+    Category:        (any — stored in torrents.label, not used for routing)
     Username/Pass:   (anything — auth handled by AllDebrid-Client's own auth middleware)
 
 Implemented endpoints (qBittorrent WebUI API v4.1/v4.3.2):
@@ -95,7 +95,7 @@ def _torrent_row_to_qbit(row: dict) -> dict:
         "ratio":             0.0,
         "eta":               8640000,
         "state":             state,
-        "category":          str(row.get("source") or ""),
+        "category":          str(row.get("label") or ""),
         "tags":              "",
         "super_seeding":     False,
         "force_start":       False,
@@ -215,6 +215,11 @@ async def qbit_torrents_info(
             clauses.append(f"hash IN ({placeholders})")
             params.extend(hash_list)
 
+    # Category filter (category is stored in torrents.label)
+    if category:
+        clauses.append("label = ?")
+        params.append(category)
+
     # State filter
     if filter and filter != "all":
         if filter == "downloading":
@@ -259,7 +264,8 @@ async def qbit_torrents_add(
 
     if magnet_link:
         try:
-            await manager.add_magnet_direct(magnet_link, source="qbit")
+            res = await manager.add_magnet_direct(magnet_link, source="qbit")
+            await _apply_category(res, category)
             logger.info("qBit API: added magnet via URLs/magnet param")
             return PlainTextResponse("Ok.")
         except Exception as exc:
@@ -269,7 +275,8 @@ async def qbit_torrents_add(
     if torrents:
         try:
             data = await torrents.read()
-            await manager.add_torrent_file_direct(data, torrents.filename or "upload.torrent", source="qbit")
+            res = await manager.add_torrent_file_direct(data, torrents.filename or "upload.torrent", source="qbit")
+            await _apply_category(res, category)
             logger.info("qBit API: added torrent file %s", torrents.filename)
             return PlainTextResponse("Ok.")
         except Exception as exc:
@@ -298,7 +305,7 @@ async def qbit_torrent_files(hash: str = Query(...)):
     hash_lower = hash.lower()
     async with get_db() as db:
         torrent = await db.fetchone(
-            "SELECT id, name, local_path, download_folder FROM torrents WHERE hash=?",
+            "SELECT id, name, status FROM torrents WHERE hash=?",
             (hash_lower,),
         )
         if not torrent:
@@ -387,7 +394,8 @@ async def qbit_torrents_delete(
             async with get_db() as db:
                 row = await db.fetchone("SELECT id FROM torrents WHERE hash=?", (hash_val,))
             if row:
-                await manager.delete_torrent(row["id"], delete_files=deleteFiles)
+                # deleteFiles is accepted but not implemented: downloaded files are kept.
+                await manager.delete_torrent(row["id"])
                 deleted += 1
         except Exception as exc:
             logger.warning("qBit API: delete failed for %s: %s", hash_val[:64].replace("\n",""), exc)
@@ -427,27 +435,47 @@ async def qbit_set_category(
     hashes:   str = Form(...),
     category: str = Form(""),
 ):
-    """Store the category on the torrent's source field (best-effort)."""
+    """Store the category in torrents.label."""
     hash_list = [h.strip().lower() for h in hashes.split("|") if h.strip()]
     if category and hash_list:
         async with get_db() as db:
             for h in hash_list:
                 await db.execute(
-                    "UPDATE torrents SET source=? WHERE hash=?",
+                    "UPDATE torrents SET label=? WHERE hash=?",
                     (category, h),
                 )
             await db.commit()
     return PlainTextResponse("Ok.")
 
 
+async def _apply_category(result: object, category: Optional[str]) -> None:
+    """Best-effort: store the category on a freshly added torrent (by hash)."""
+    h = str((result or {}).get("hash") or "").lower() if isinstance(result, dict) else ""
+    if not (category and h):
+        return
+    try:
+        async with get_db() as db:
+            await db.execute("UPDATE torrents SET label=? WHERE hash=?", (category, h))
+            await db.commit()
+    except Exception as exc:
+        logger.debug("qBit add: could not set category: %s", exc)
+
+
+async def _categories() -> dict:
+    async with get_db() as db:
+        rows = await db.fetchall("SELECT DISTINCT label FROM torrents WHERE label IS NOT NULL AND label != ''")
+    return {r["label"]: {"name": r["label"], "savePath": ""} for r in rows}
+
+
 @router.get("/torrents/categories")
 async def qbit_categories():
-    """Return an empty categories dict — we don't use qBit categories internally."""
-    return {}
+    """Return the categories currently in use (distinct torrents.label values)."""
+    return await _categories()
 
 
-@router.post("/torrents/addCategory")
-async def qbit_add_category(category: str = Form(""), savePath: str = Form("")):
+@router.post("/torrents/createCategory")
+@router.post("/torrents/addCategory")  # legacy alias, not a real qBittorrent endpoint
+async def qbit_create_category(category: str = Form(""), savePath: str = Form("")):
     return PlainTextResponse("Ok.")
 
 
@@ -504,13 +532,16 @@ async def qbit_transfer_info():
 @router.get("/sync/maindata")
 async def qbit_sync_maindata(rid: int = Query(0)):
     """Minimal maindata response — full state, no delta."""
-    torrents_info = await qbit_torrents_info()
+    torrents_info = await qbit_torrents_info(
+        filter=None, category=None, tag=None, sort=None,
+        reverse=False, limit=0, offset=0, hashes=None,
+    )
     torrents_dict = {t["hash"]: t for t in torrents_info}
     return {
         "rid":            rid + 1,
         "full_update":    True,
         "torrents":       torrents_dict,
-        "categories":     {},
+        "categories":     await _categories(),
         "tags":           [],
         "server_state":   await qbit_transfer_info(),
     }

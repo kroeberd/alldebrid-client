@@ -327,6 +327,11 @@ async def lifespan(app: FastAPI):
         auth=_au,
     )
     logger.info("Starting AllDebrid-Client v%s", _ver)
+    if _au == "disabled":
+        logger.warning(
+            "SECURITY: web UI/API authentication is disabled (auth_username/auth_password unset). "
+            "Anyone who can reach this port has full control. Enable auth in Settings or keep the port private."
+        )
 
     # 0. Validate and sanitise config — fix obvious misconfigurations before anything else
     try:
@@ -455,8 +460,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()],
+    allow_credentials=False,  # "*" + credentials is unsafe; Basic Auth is not cookie-based
     allow_methods=["*"],
     allow_headers=["*"],
 )

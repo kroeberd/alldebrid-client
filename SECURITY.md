@@ -4,9 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 1.3.x   | ✅ Yes     |
-| 1.2.x   | ✅ Yes     |
-| < 1.0.0 | ❌ No      |
+| 1.9.x   | ✅ Yes     |
+| < 1.9   | ❌ No      |
 
 Only the latest release receives security fixes. Please update before reporting.
 
@@ -18,7 +17,7 @@ Only the latest release receives security fixes. Please update before reporting.
 
 If you discover a security issue, please report it responsibly:
 
-1. Open a [GitHub Security Advisory](https://github.com/your-username/alldebrid-client/security/advisories/new) (preferred), or
+1. Open a [GitHub Security Advisory](https://github.com/kroeberd/alldebrid-client/security/advisories/new) (preferred), or
 2. Send an email to the maintainer (see repository profile).
 
 Please include:

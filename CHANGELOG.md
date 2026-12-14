@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.9.10] — 2026-12-14
+
+Audit follow-up (security review + log analysis). Minimal patches only.
+
+### Fixed — qBittorrent API (`api/qbit.py`)
+- `GET /torrents/files` selected the non-existent column `torrents.download_folder` → `sqlite3.OperationalError` / HTTP 500 on every *arr poll. Now selects `id, name, status` (`status` was also read but never selected).
+- `POST /torrents/delete` called `delete_torrent(..., delete_files=...)`, a keyword that does not exist (`TypeError`, swallowed, still answered "Ok."). Now calls `delete_torrent(id)`. `deleteFiles` is accepted but not implemented (files are kept).
+- `POST /torrents/createCategory` was missing (405 via the static-files mount). Added; `addCategory` stays as a legacy alias.
+- Category is now `torrents.label` (was `source`, which `setCategory` overwrote). `torrents/add`, `setCategory`, `torrents/info?category=` and `torrents/categories` use it.
+- `GET /sync/maindata` called the `torrents/info` handler without arguments, so FastAPI `Query` defaults leaked in as values. Arguments are now passed explicitly.
+
+### Fixed — AllDebrid
+- `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
+
+### Security
+- `GET /api/settings` masks credentials (API keys, passwords, tokens, webhook URLs) as `********`; `PUT /api/settings` keeps the stored value when the mask is sent back. `/webhooks/test` resolves masked values from the stored config.
+- CORS: `allow_credentials` is now `False` (was `True` together with `*`). Origins can be restricted via env `CORS_ORIGINS` (comma separated).
+- `/api/webhooks/test` only accepts `http(s)://` URLs.
+- `/api/mediainfo` path check uses `Path.is_relative_to` (`/download-evil` no longer passes the `/download` prefix check).
+- A startup warning is logged when authentication is disabled (still the default).
+
+### Docs
+- `SECURITY.md`: supported versions and advisory link corrected; Dockerfile version label updated.
+
+Not changed (documented limitations): auth stays off by default; other unknown `/api/v2/*` POST paths still return 405 because of the `/` static mount.
+
 ## [1.9.1] — 2026-05-16
 
 ### 1.9.1 — Missed v1.9.0 items: health endpoint, silent failures, error UX

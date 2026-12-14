@@ -208,6 +208,10 @@ class AllDebridService:
             await self._post(API_V4, "magnet/delete", {"id": str(magnet_id)})
             return True
         except Exception as e:
+            if "MAGNET_INVALID_ID" in str(e):
+                # Already gone on AllDebrid's side: the desired end state.
+                logger.info("Delete magnet %s: already removed on AllDebrid", magnet_id)
+                return True
             logger.error("Delete magnet %s: %s", magnet_id, sanitize_exception(e))
             return False
 
