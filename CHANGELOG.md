@@ -15,6 +15,9 @@ Audit follow-up (security review + log analysis). Minimal patches only.
 
 - `POST /torrents/add`: the final "Fails." (HTTP 400) path logged nothing. It now logs a WARNING with content-type and form field names, and a new fallback accepts a `.torrent` upload or `magnet:` value under any multipart field name.
 
+- **Root cause of "magnet add failed: name 'sanitize_log_value' is not defined":** `services/manager_v2.py` and `services/rules.py` called `sanitize_log_value` without importing it. The NameError fired right after the AllDebrid upload, so the magnet was added there but the client answered `Fails.` (HTTP 400).
+- Same class of bug, found with a static undefined-name scan: `Aria2ConnectionError` (not imported, `manager_v2`), `_sanitize_error` (only exists in `api/routes.py`, now `sanitize_exception`), `COLOR_WARN` (is `COLOR_WARNING`, `notifications.py`). Each would raise `NameError` on its error path.
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 
