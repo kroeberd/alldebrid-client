@@ -13,6 +13,8 @@ Audit follow-up (security review + log analysis). Minimal patches only.
 
 - `POST /auth/login` never set the `SID` cookie and, with web-UI auth enabled, Sonarr/Radarr could not log in at all (they use the qBittorrent login form, the auth middleware only accepted HTTP Basic → 401 → "Failed to connect to qBittorrent"). Login now checks `auth_username`/`auth_password` (returns `Fails.` on mismatch), issues an in-memory `SID` cookie, and the middleware accepts that cookie for `/api/v2/*`.
 
+- `POST /torrents/add`: the final "Fails." (HTTP 400) path logged nothing. It now logs a WARNING with content-type and form field names, and a new fallback accepts a `.torrent` upload or `magnet:` value under any multipart field name.
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 

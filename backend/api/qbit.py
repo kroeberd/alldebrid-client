@@ -312,7 +312,28 @@ async def qbit_torrents_add(
             logger.warning("qBit API: torrent file add failed: %s", sanitize_exception(exc))
             return PlainTextResponse("Fails.", status_code=400)
 
-    # Fallback: try to read raw body as magnet
+    # Fallback 1: some clients send the .torrent under another multipart field name.
+    form_keys: list = []
+    try:
+        form = await request.form()  # cached by Starlette if already parsed
+        form_keys = list(form.keys())
+        for key, val in form.multi_items():
+            if hasattr(val, "read") and hasattr(val, "filename"):
+                data = await val.read()
+                if data:
+                    res = await manager.add_torrent_file_direct(data, val.filename or "upload.torrent", source="qbit")
+                    await _apply_category(res, category)
+                    logger.info("qBit API: added torrent file %s (field %r)", val.filename, key)
+                    return PlainTextResponse("Ok.")
+            elif isinstance(val, str) and val.strip().lower().startswith("magnet:"):
+                res = await manager.add_magnet_direct(val.strip(), source="qbit")
+                await _apply_category(res, category)
+                return PlainTextResponse("Ok.")
+    except Exception as exc:
+        logger.warning("qBit API: add via form fallback failed: %s", sanitize_exception(exc))
+        return PlainTextResponse("Fails.", status_code=400)
+
+    # Fallback 2: try to read raw body as magnet
     try:
         body = await request.body()
         if body:
@@ -325,6 +346,11 @@ async def qbit_torrents_add(
     except Exception as exc:
         logger.debug("qBit add: %s", exc)
 
+    logger.warning(
+        "qBit API: torrents/add rejected — no magnet/urls/torrent file found "
+        "(content-type=%s, form fields=%s)",
+        sanitize_exception(request.headers.get("content-type", "")), form_keys,
+    )
     return PlainTextResponse("Fails.", status_code=400)
 
 
