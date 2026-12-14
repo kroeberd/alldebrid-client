@@ -497,6 +497,15 @@ async def basic_auth_middleware(request: Request, call_next):
     if request.url.path in _AUTH_EXEMPT:
         return await call_next(request)
 
+    # qBittorrent emulation: /auth/login validates the credentials itself, and
+    # later requests from Sonarr/Radarr carry the SID cookie it issued.
+    if request.url.path == "/api/v2/auth/login":
+        return await call_next(request)
+    if request.url.path.startswith("/api/v2/"):
+        from api.qbit import has_valid_session
+        if has_valid_session(request):
+            return await call_next(request)
+
     # Check Authorization header
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Basic "):

@@ -33,6 +33,7 @@ Unimplemented endpoints return a safe stub so *arr doesn't abort on them.
 from __future__ import annotations
 
 import logging
+import secrets
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
@@ -121,10 +122,38 @@ def _torrent_row_to_qbit(row: dict) -> dict:
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
 
+_sessions: set = set()  # valid SID cookie values (in memory; cleared on restart)
+
+
+def has_valid_session(request: Request) -> bool:
+    """True if the request carries an SID cookie issued by /auth/login."""
+    return request.cookies.get("SID", "") in _sessions
+
+
 @router.post("/auth/login")
-async def qbit_login():
-    """Accept any credentials — AllDebrid-Client's own auth middleware handles real auth."""
-    return PlainTextResponse("Ok.")
+async def qbit_login(username: str = Form(""), password: str = Form("")):
+    """qBittorrent-style login.
+
+    With AllDebrid-Client auth disabled any credentials are accepted. With auth
+    enabled they must match auth_username/auth_password (Sonarr/Radarr log in via
+    this form, not via HTTP Basic). Success sets the SID cookie that the auth
+    middleware accepts for /api/v2/*.
+    """
+    cfg = get_settings()
+    want_u = str(getattr(cfg, "auth_username", "") or "").strip()
+    want_p = str(getattr(cfg, "auth_password", "") or "").strip()
+    if want_u and want_p:
+        ok = (secrets.compare_digest(username.encode(), want_u.encode())
+              and secrets.compare_digest(password.encode(), want_p.encode()))
+        if not ok:
+            return PlainTextResponse("Fails.")
+    sid = secrets.token_hex(16)
+    if len(_sessions) > 100:
+        _sessions.clear()
+    _sessions.add(sid)
+    resp = PlainTextResponse("Ok.")
+    resp.set_cookie("SID", sid, httponly=True, samesite="lax", path="/")
+    return resp
 
 
 @router.post("/auth/logout")

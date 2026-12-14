@@ -11,6 +11,8 @@ Audit follow-up (security review + log analysis). Minimal patches only.
 - Category is now `torrents.label` (was `source`, which `setCategory` overwrote). `torrents/add`, `setCategory`, `torrents/info?category=` and `torrents/categories` use it.
 - `GET /sync/maindata` called the `torrents/info` handler without arguments, so FastAPI `Query` defaults leaked in as values. Arguments are now passed explicitly.
 
+- `POST /auth/login` never set the `SID` cookie and, with web-UI auth enabled, Sonarr/Radarr could not log in at all (they use the qBittorrent login form, the auth middleware only accepted HTTP Basic → 401 → "Failed to connect to qBittorrent"). Login now checks `auth_username`/`auth_password` (returns `Fails.` on mismatch), issues an in-memory `SID` cookie, and the middleware accepts that cookie for `/api/v2/*`.
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 
