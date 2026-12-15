@@ -1036,6 +1036,45 @@ async def get_events(limit: int = Query(200, le=500)):
         )
 
 
+@router.delete("/events")
+async def purge_events():
+    """Delete the whole event log (audit entries only; torrents are untouched)."""
+    async with get_db() as db:
+        row = await db.fetchone("SELECT COUNT(*) AS c FROM events")
+        await db.execute("DELETE FROM events")
+        await db.commit()
+    return {"ok": True, "deleted": int(row["c"]) if row else 0}
+
+
+@router.post("/torrents/purge-deleted")
+async def purge_deleted_torrents(from_alldebrid: bool = False):
+    """Permanently remove torrents with status 'deleted' (and their files/events) from the DB.
+
+    These rows are tombstones: they feed the statistics and stop AllDebrid magnets that
+    still exist from being re-imported. Purging them drops the history. With
+    ``from_alldebrid`` the magnets are also deleted on AllDebrid (best effort), so they
+    cannot be re-imported either.
+    """
+    async with get_db() as db:
+        rows = await db.fetchall("SELECT id, alldebrid_id FROM torrents WHERE status='deleted'")
+    ad_removed = 0
+    if from_alldebrid:
+        for ad_id in {str(r["alldebrid_id"]) for r in rows if r.get("alldebrid_id")}:
+            try:
+                if await manager.ad().delete_magnet(ad_id):
+                    ad_removed += 1
+            except Exception as exc:
+                logger.debug("purge-deleted: AllDebrid delete failed for %s: %s", ad_id, exc)
+    async with get_db() as db:
+        sub = "(SELECT id FROM torrents WHERE status='deleted')"
+        await db.execute(f"DELETE FROM events WHERE torrent_id IN {sub}")
+        await db.execute(f"DELETE FROM download_files WHERE torrent_id IN {sub}")
+        await db.execute("DELETE FROM torrents WHERE status='deleted'")
+        await db.commit()
+    logger.info("Purged %d deleted torrent(s) from the database (AllDebrid magnets removed: %d)", len(rows), ad_removed)
+    return {"ok": True, "purged": len(rows), "alldebrid_removed": ad_removed}
+
+
 # ── Statistics ─────────────────────────────────────────────────────────────────
 
 # A torrent removed after it finished (e.g. Sonarr/Radarr "move on import" deletes it

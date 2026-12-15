@@ -279,6 +279,7 @@
             <button class="btn btn-ghost btn-sm" onclick="importExisting()" title="Import all AllDebrid magnets not yet in the local database">⬇ Import from AllDebrid</button>
             <button class="btn btn-ghost btn-sm" id="btn-cleanup-orphans" onclick="cleanupAlldebridOrphans()" title="Delete no-peer/error magnets from AllDebrid that are not tracked locally">&#129529; Clean AD Orphans</button>
             <button class="btn btn-warn btn-sm" onclick="recoverAll()" title="Reset stuck or errored torrents — re-dispatches from AllDebrid">⟳ Recover All</button>
+            <button class="btn btn-danger btn-sm" onclick="purgeDeletedTorrents()" title="Permanently remove deleted torrents from the database (also resets their statistics)">🗑 Purge deleted</button>
           </div>
         </div>
       </div>
@@ -338,6 +339,7 @@
         <div class="card-header">
           <span class="card-title">Event Log</span>
           <button class="btn btn-ghost btn-sm" onclick="loadEvents()">↻ Refresh</button>
+          <button class="btn btn-danger btn-sm" onclick="purgeEvents()" title="Delete the entire event log">🗑 Purge</button>
         </div>
         <div style="padding:10px 14px 0">
           <div class="ev-search-row">

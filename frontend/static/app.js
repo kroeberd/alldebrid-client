@@ -961,6 +961,29 @@ async function loadEvents() {
   } catch(e) { toast(sanitizeErrorMsg(e.message),'error'); }
 }
 
+async function purgeEvents() {
+  if (!confirm('Delete the entire event log? This cannot be undone.')) return;
+  try {
+    const r = await api('DELETE', '/events');
+    toast(`${r.deleted} event(s) deleted`, 'success');
+    loadEvents();
+  } catch(e) { toast(sanitizeErrorMsg(e.message), 'error'); }
+}
+
+async function purgeDeletedTorrents() {
+  if (!confirm('Permanently remove all deleted torrents from the database?\n\n' +
+      'They disappear from the statistics (Total / Completed / Total downloaded). ' +
+      'If "Import magnets not added via this client" is on, completed magnets that still exist ' +
+      'on AllDebrid will be imported and downloaded again unless you also delete them there.')) return;
+  const fromAD = confirm('Also delete these magnets on AllDebrid?\n\nOK = yes (recommended)   Cancel = keep them on AllDebrid');
+  try {
+    const r = await api('POST', '/torrents/purge-deleted?from_alldebrid=' + (fromAD ? 'true' : 'false'));
+    toast(`${r.purged} torrent(s) purged` + (fromAD ? `, ${r.alldebrid_removed} removed on AllDebrid` : ''), 'success');
+    loadStats().catch(()=>{});
+    loadTorrents();
+  } catch(e) { toast(sanitizeErrorMsg(e.message), 'error'); }
+}
+
 function filterEvents() {
   const el = document.getElementById('event-list');
   const q   = (document.getElementById('ev-search')?.value || '').toLowerCase();
