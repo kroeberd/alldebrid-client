@@ -30,21 +30,24 @@ services:
     restart: unless-stopped
     # host mode: avoids custom bridge networks that conflict with Unraid shfs
     network_mode: host
+    # Host paths and all settings below come from the .env file next to this file
+    # (copy .env.example to .env). The values after ":-" are the defaults used when
+    # a variable is not set, so this file never needs to be edited.
     volumes:
-      - /mnt/user/appdata/alldebrid-client/data:/app/data
-      - /mnt/user/appdata/alldebrid-client/config:/app/config
+      - ${DATA_DIR:-/mnt/user/appdata/alldebrid-client/data}:/app/data
+      - ${CONFIG_DIR:-/mnt/user/appdata/alldebrid-client/config}:/app/config
+      - ${DOWNLOAD_DIR:-./download}:/download
     environment:
-      # File ownership for downloaded files — set to match your host user
-      # so that Sonarr, Radarr, Plex, etc. can read and write the files.
-      # Run `id` on the host to find your UID and GID.
-      - PUID=99
-      - PGID=100
+      - PUID=${PUID:-99}
+      - PGID=${PGID:-100}
+      - UMASK=${UMASK:-002}
+      - TZ=${TZ:-Europe/Berlin}
+      - PORT=${PORT:-8080}
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      # Fixed container-internal paths (match the volumes above)
       - CONFIG_PATH=/app/config/config.json
       - DB_PATH=/app/data/alldebrid.db
-      - TZ=Europe/Berlin
-      # HTTP port of the web UI / API (default 8080). With network_mode: host this
-      # is the port opened on the host; with bridge networking also adjust "ports".
-      - PORT=8080
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:$${PORT:-8080}/api/stats"]
       interval: 30s

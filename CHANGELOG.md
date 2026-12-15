@@ -28,6 +28,9 @@ Sonarr/Radarr only move (instead of copy/hardlink) a finished torrent when it is
 - **Deleted torrents no longer listed:** `GET /api/torrents` hides `status='deleted'` unless `status=deleted` is requested. The rows remain as tombstones on purpose: with a hard delete, `import_existing_magnets` would re-import still-existing AllDebrid magnets and re-download them.
 - **Settings save bar** overlapped the last form row; `#settings-form` now has bottom padding (CSS only, not verified in a browser).
 
+### Changed — compose configuration moved to `.env`
+`docker-compose.yml` no longer contains user values: PUID, PGID, UMASK, TZ, PORT, CORS_ORIGINS, PUBLIC_BASE_URL and the three host paths are read as `${VAR:-default}` from `.env` (template: `.env.example`). Updating the compose file therefore never overwrites local settings. New volume variables: `DATA_DIR`, `CONFIG_DIR` (defaults unchanged) and `DOWNLOAD_DIR` (new mount `/download`, default `./download`). If you already mount `/download` yourself (e.g. in an override file) set `DOWNLOAD_DIR` to that path or remove your own mount to avoid a duplicate mount point.
+
 ### Added — configurable HTTP port
 The port was hard-coded to 8080 in the Dockerfile `CMD`/`HEALTHCHECK`. It is now taken from the `PORT` environment variable (default `8080`; non-numeric values fall back to 8080 in `entrypoint.sh`). Healthcheck, startup banner and the compose healthcheck follow it. With bridge networking adjust the published port mapping too (`-p 8090:8090 -e PORT=8090`); with `network_mode: host` just set `PORT`.
 
