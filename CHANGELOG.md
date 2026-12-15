@@ -6,7 +6,7 @@ Audit follow-up (security review + log analysis). Minimal patches only.
 
 ### Fixed — qBittorrent API (`api/qbit.py`)
 - `GET /torrents/files` selected the non-existent column `torrents.download_folder` → `sqlite3.OperationalError` / HTTP 500 on every *arr poll. Now selects `id, name, status` (`status` was also read but never selected).
-- `POST /torrents/delete` called `delete_torrent(..., delete_files=...)`, a keyword that does not exist (`TypeError`, swallowed, still answered "Ok."). Now calls `delete_torrent(id)`. `deleteFiles` is accepted but not implemented (files are kept).
+- `POST /torrents/delete` called `delete_torrent(..., delete_files=...)`, a keyword that does not exist (`TypeError`, swallowed, still answered "Ok."). Now calls `delete_torrent(id)`. `deleteFiles=true` removes the torrent's download folder (see below).
 - `POST /torrents/createCategory` was missing (405 via the static-files mount). Added; `addCategory` stays as a legacy alias.
 - Category is now `torrents.label` (was `source`, which `setCategory` overwrote). `torrents/add`, `setCategory`, `torrents/info?category=` and `torrents/categories` use it.
 - `GET /sync/maindata` called the `torrents/info` handler without arguments, so FastAPI `Query` defaults leaked in as values. Arguments are now passed explicitly.
@@ -40,6 +40,9 @@ The port was hard-coded to 8080 in the Dockerfile `CMD`/`HEALTHCHECK`. It is now
 
 ### Fixed — dashboard statistics with deleted torrents
 `GET /api/stats` and the detailed statistics summed every row including `status='deleted'` tombstones ("Total Torrents" stayed at 33 after the list was empty) and, when Sonarr/Radarr removed finished torrents (move on import), lost them from "Completed", success rate and "Total downloaded". Deleted rows that had a `completed_at` now count as completed; deleted rows that never completed are not counted.
+
+### Fixed — leftover download sub-folder after Sonarr/Radarr import
+After a move, Sonarr/Radarr remove the torrent with `deleteFiles=true`; the client ignored it, so the (empty or sample-only) folder under the download dir stayed. `/torrents/delete` now removes the torrent folder (`torrents.local_path`) when `deleteFiles=true`, like qBittorrent. Guarded: only a directory strictly inside `download_folder` is ever removed (never the root, never anything outside, symlinks resolved). Without `deleteFiles` nothing is touched.
 
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.

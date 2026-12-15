@@ -451,6 +451,27 @@ async def qbit_torrent_properties(hash: str = Query(...)):
     }
 
 
+def _remove_download_folder(local_path: str) -> bool:
+    """Remove a torrent's download folder (qBittorrent's "delete files").
+
+    Safety: only a directory strictly *inside* the configured download folder is
+    removed, never the download root itself or anything outside it.
+    """
+    import shutil
+    from pathlib import Path
+    if not local_path:
+        return False
+    root = Path(str(getattr(get_settings(), "download_folder", "/download") or "/download")).resolve()
+    target = Path(local_path).resolve()
+    if target == root or not target.is_relative_to(root):
+        logger.warning("qBit API: refusing to delete %s (not inside %s)", target, root)
+        return False
+    if not target.is_dir():
+        return False
+    shutil.rmtree(target, ignore_errors=True)
+    return True
+
+
 @router.post("/torrents/delete")
 async def qbit_torrents_delete(
     hashes:      str  = Form(...),
@@ -462,11 +483,16 @@ async def qbit_torrents_delete(
     for hash_val in hash_list:
         try:
             async with get_db() as db:
-                row = await db.fetchone("SELECT id FROM torrents WHERE hash=?", (hash_val,))
+                row = await db.fetchone("SELECT id, local_path FROM torrents WHERE hash=?", (hash_val,))
             if row:
-                # deleteFiles is accepted but not implemented: downloaded files are kept.
                 await manager.delete_torrent(row["id"])
                 deleted += 1
+                if deleteFiles:
+                    # Sonarr/Radarr ask for this after importing (move leaves the empty
+                    # or sample-only folder behind).
+                    import asyncio
+                    if await asyncio.to_thread(_remove_download_folder, str(row.get("local_path") or "")):
+                        logger.info("qBit API: removed download folder %s", str(row.get("local_path"))[:200])
         except Exception as exc:
             logger.warning("qBit API: delete failed for %s: %s", hash_val[:64].replace("\n",""), exc)
     return PlainTextResponse("Ok.")
