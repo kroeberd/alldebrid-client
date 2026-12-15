@@ -1211,6 +1211,12 @@ function renderSettings() {
             <span class="form-hint">Reconciles all known AllDebrid magnets. 0 = disabled.</span>
           </div>
           <div class="form-group">
+            <label class="form-label toggle-label"><span>Import magnets not added via this client</span>
+              <label class="tswitch"><input type="checkbox" id="s-import_existing_alldebrid" ${s.import_existing_alldebrid!==false?'checked':''}/><span class="tslider"></span></label>
+            </label>
+            <span class="form-hint">On: every ready magnet on your AllDebrid account is imported and downloaded. Off: only torrents requested through this client (UI, watch folder, Sonarr/Radarr, Jackett) are handled. The manual "Import existing" button always imports.</span>
+          </div>
+          <div class="form-group">
             <label class="form-label">aria2 Retry Count</label>
             <input class="input" type="number" id="s-aria2_error_retry_count" value="${s.aria2_error_retry_count??3}" min="0" max="20"/>
             <span class="form-hint">How often a failed aria2 file is retried. 0 = disabled.</span>
@@ -2344,6 +2350,7 @@ function getFormSettings() {
     stuck_download_timeout_hours: n('stuck_download_timeout_hours'),
     alldebrid_rate_limit_per_minute: n('alldebrid_rate_limit_per_minute'),
     full_sync_interval_minutes: n('full_sync_interval_minutes'),
+    import_existing_alldebrid: c('import_existing_alldebrid', true),
     backup_enabled: c('backup_enabled'), backup_folder: t('backup_folder'),
     backup_interval_hours: n('backup_interval_hours'), backup_keep_days: n('backup_keep_days'),
     db_backup_enabled: c('db_backup_enabled'), db_backup_folder: t('db_backup_folder'),

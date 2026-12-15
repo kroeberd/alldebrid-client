@@ -598,6 +598,10 @@ async def list_torrents(
         if status:
             clauses.append("t.status = ?")
             params.append(status)
+        else:
+            # Removed torrents stay in the DB as tombstones (duplicate prevention,
+            # stops AllDebrid re-import) but are hidden unless asked for explicitly.
+            clauses.append("t.status != 'deleted'")
 
         if search:
             clauses.append(
@@ -658,7 +662,7 @@ async def check_torrent_duplicate(body: dict):
 
 @router.post("/torrents/import-existing")
 async def import_existing():
-    results = await manager.import_existing_magnets()
+    results = await manager.import_existing_magnets(force=True)
     return {"imported": len(results), "items": results}
 
 
@@ -727,7 +731,7 @@ async def recover_all_ready():
                 reset_count = len(ids)
 
         # Step 2: Import and dispatch all ready AllDebrid magnets.
-        result = await manager.import_existing_magnets()
+        result = await manager.import_existing_magnets(force=True)
         started = sum(1 for r in result if r.get("should_queue") and r.get("status") == "ready")
         # Build breakdown for diagnosis
         from collections import Counter

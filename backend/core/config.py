@@ -176,6 +176,10 @@ class AppSettings(BaseModel):
     # qBit emulation: report finished torrents as "stopped, seed limit reached" so that
     # Sonarr/Radarr MOVE the files on import (and remove the torrent) instead of copying.
     qbit_import_move: bool = False
+    # Import magnets that exist on the AllDebrid account but were not added through
+    # this client (source "alldebrid_existing") and download them. Off = only torrents
+    # requested via this client (UI, watch folder, Sonarr/Radarr, Jackett...) are handled.
+    import_existing_alldebrid: bool = True
     extract_enabled: bool = False          # auto-extract archives after download
     extract_delete_archive: bool = True    # delete archive after successful extraction
     extract_max_concurrent: int = 1        # max parallel extractions

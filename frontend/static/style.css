@@ -704,6 +704,7 @@ body.light .aria2-err-banner { background: rgba(239,68,68,.07); }
 .save-bar { position: sticky; bottom: 0; background: linear-gradient(180deg, var(--surface2), var(--surface)); border-top: 1px solid var(--border);
   padding: 13px 24px; display: flex; align-items: center; gap: 10px; margin: 0 -24px -22px; }
 .save-hint { font-size: 12px; color: var(--text2); flex: 1; }
+#settings-form { padding-bottom: 32px; } /* keep the last row clear of the sticky save bar */
 .beta-banner { background: rgba(249,115,22,.08); border: 1px solid rgba(249,115,22,.2);
   border-radius: var(--radius-sm); padding: 8px 14px; font-size: 12px; color: var(--accent2);
   margin-bottom: 18px; display: flex; align-items: center; gap: 8px; }

@@ -23,6 +23,11 @@ Audit follow-up (security review + log analysis). Minimal patches only.
 ### Added — optional "Move files on import" (`qbit_import_move`, default off)
 Sonarr/Radarr only move (instead of copy/hardlink) a finished torrent when it is in state `pausedUP`/`stoppedUP`, the client's seed limit counts as reached and "Remove Completed" is on (see Sonarr `QBittorrent.cs`, `CanMoveFiles`). The emulation reported `uploading` ("still seeding"), so they always copied. With the setting on, completed torrents are reported as `pausedUP`, `/app/preferences` advertises `max_ratio_enabled=true, max_ratio=0, max_ratio_act=1`, and torrent objects carry `ratio_limit=-2`. After import the *arr removes the torrent via `/torrents/delete` (files are not touched, see `deleteFiles` above). Untested against a live Sonarr/Radarr.
 
+### Added/Fixed — UI and import behaviour
+- **Import of foreign magnets is now optional** (`import_existing_alldebrid`, default on = unchanged). `import_existing_magnets()` used to insert and download *every* magnet on the AllDebrid account (`source="alldebrid_existing"`) on startup and every full-sync interval. With the setting off, only magnets already known to the client are handled. The manual "Import existing" / recovery buttons pass `force=True` and still import. Rows imported earlier stay; remove them in the UI.
+- **Deleted torrents no longer listed:** `GET /api/torrents` hides `status='deleted'` unless `status=deleted` is requested. The rows remain as tombstones on purpose: with a hard delete, `import_existing_magnets` would re-import still-existing AllDebrid magnets and re-download them.
+- **Settings save bar** overlapped the last form row; `#settings-form` now has bottom padding (CSS only, not verified in a browser).
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 

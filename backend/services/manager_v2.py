@@ -3548,9 +3548,15 @@ class TorrentManager:
             await db.execute("INSERT INTO events (torrent_id, level, message) VALUES (?, ?, ?)", (torrent_id, "warn", message))
             await db.commit()
 
-    async def import_existing_magnets(self) -> List[dict]:
+    async def import_existing_magnets(self, force: bool = False) -> List[dict]:
+        """Sync magnets from the AllDebrid account.
+
+        Unknown magnets (not added via this client) are only imported when the
+        ``import_existing_alldebrid`` setting is on or ``force`` is set (manual UI action).
+        """
         if self.is_paused():
             return []
+        import_unknown = force or bool(getattr(get_settings(), "import_existing_alldebrid", True))
         try:
             all_magnets = await self.ad().get_magnet_status()
         except Exception as exc:
@@ -3637,6 +3643,8 @@ class TorrentManager:
                                WHERE id=?""",
                             (name, ad_id, normalized["provider_status"], normalized["status_code"], self.download_client_name(), torrent_id),
                         )
+                elif not import_unknown:
+                    continue  # not requested through this client
                 else:
                     torrent_id = await db.execute_returning_id(
                         """INSERT INTO torrents
