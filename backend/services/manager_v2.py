@@ -2233,6 +2233,8 @@ class TorrentManager:
 
         touched: Set[int] = set()
         reset_on_sync: Set[int] = set()
+        active_torrents: Set[int] = set()   # at least one file is transferring in aria2
+        waiting_torrents: Set[int] = set()  # files exist but all are still waiting in aria2's queue
         for row in rows:
             if row["torrent_id"] in reset_on_sync:
                 continue  # already scheduled for reset
@@ -2289,8 +2291,10 @@ class TorrentManager:
                 await self._update_file_state(row["file_id"], "paused", row["local_path"], size_bytes=sz)
             elif dl.status == "waiting":
                 await self._update_file_state(row["file_id"], "queued", row["local_path"], size_bytes=sz)
+                waiting_torrents.add(row["torrent_id"])
             elif dl.status == "active":
                 await self._update_file_state(row["file_id"], "downloading", row["local_path"], size_bytes=sz)
+                active_torrents.add(row["torrent_id"])
             elif dl.status == "complete":
                 if row["status"] != "completed":
                     await self._update_file_state(row["file_id"], "completed", row["local_path"], size_bytes=sz)
@@ -2311,6 +2315,22 @@ class TorrentManager:
                 await self._update_file_state(row["file_id"], "error", row["local_path"], reason=reason, size_bytes=sz)
                 await self.aria2().remove(dl.gid)
                 touched.add(row["torrent_id"])
+
+        # Reflect aria2 activity on the torrent itself: it used to stay 'queued' until
+        # it completed, even while files were being transferred.
+        try:
+            async with get_db() as db:
+                for tid in active_torrents - reset_on_sync:
+                    await db.execute(
+                        "UPDATE torrents SET status='downloading', updated_at=CURRENT_TIMESTAMP "
+                        "WHERE id=? AND status='queued'", (tid,))
+                for tid in waiting_torrents - active_torrents - reset_on_sync:
+                    await db.execute(
+                        "UPDATE torrents SET status='queued', updated_at=CURRENT_TIMESTAMP "
+                        "WHERE id=? AND status='downloading'", (tid,))
+                await db.commit()
+        except Exception as exc:
+            logger.debug("sync_aria2: torrent status refresh failed: %s", exc)
 
         # Reset torrents whose entries are gone from aria2 (can't confirm completion)
         for torrent_id in reset_on_sync - touched:
@@ -2657,6 +2677,7 @@ class TorrentManager:
                            SUM(CASE WHEN blocked=0 AND status='error' THEN 1 ELSE 0 END) AS error_count,
                            SUM(CASE WHEN blocked=0 AND status IN ('pending', 'queued', 'downloading', 'paused') THEN 1 ELSE 0 END) AS active_count,
                            SUM(CASE WHEN blocked=0 AND status='paused' THEN 1 ELSE 0 END) AS paused_count,
+                           SUM(CASE WHEN blocked=0 AND status='downloading' THEN 1 ELSE 0 END) AS downloading_count,
                            COUNT(*) AS total_files
                        FROM download_files WHERE torrent_id=?""",
                     (torrent_id,),
@@ -2668,6 +2689,7 @@ class TorrentManager:
             error_count = int(counts["error_count"] or 0)
             active_count = int(counts["active_count"] or 0)
             paused_count = int(counts["paused_count"] or 0)
+            downloading_count = int(counts["downloading_count"] or 0)
             total_files = int(counts["total_files"] or 0)
 
             should_complete = False
@@ -2697,7 +2719,12 @@ class TorrentManager:
                     )
                 return
             elif active_count > 0:
-                new_status = "paused" if paused_count == active_count else "queued"  # active_count > 0 guaranteed by elif
+                if paused_count == active_count:
+                    new_status = "paused"
+                elif downloading_count > 0:
+                    new_status = "downloading"
+                else:
+                    new_status = "queued"  # active_count > 0 guaranteed by elif
                 await db.execute("UPDATE torrents SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (new_status, torrent_id))
                 await db.commit()
                 return

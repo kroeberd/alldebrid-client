@@ -44,6 +44,9 @@ The port was hard-coded to 8080 in the Dockerfile `CMD`/`HEALTHCHECK`. It is now
 ### Fixed — leftover download sub-folder after Sonarr/Radarr import
 After a move, Sonarr/Radarr remove the torrent with `deleteFiles=true`; the client ignored it, so the (empty or sample-only) folder under the download dir stayed. `/torrents/delete` now removes the torrent folder (`torrents.local_path`) when `deleteFiles=true`, like qBittorrent. Guarded: only a directory strictly inside `download_folder` is ever removed (never the root, never anything outside, symlinks resolved). Without `deleteFiles` nothing is touched.
 
+### Fixed — torrent stayed "queued" while aria2 was downloading
+The torrent status was set to `queued` when its files were handed to aria2 and only changed again on completion (file rows were updated, the torrent row was not). `sync_aria2_downloads` now sets the torrent to `downloading` as soon as one of its files is `active` in aria2 (and back to `queued` if all files are waiting again); `_finalize_aria2_torrent` no longer overwrites it with `queued`. Note: aria2's `file-allocation=falloc` (default, Settings → Download) can make the first seconds/minutes of a large file look idle on filesystems without native fallocate (FUSE/shfs/NFS); `none` avoids that.
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 
