@@ -317,7 +317,7 @@ class NotificationService:
             url=self.webhook_url,
             title="🔄 Upload failed — re-queued automatically",
             description=f"**{name[:100]}** could not be uploaded to AllDebrid and has been re-queued.",
-            color=COLOR_WARN,
+            color=COLOR_WARNING,
             fields=fields or None,
         )
 
