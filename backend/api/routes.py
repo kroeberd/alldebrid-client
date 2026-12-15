@@ -1038,28 +1038,37 @@ async def get_events(limit: int = Query(200, le=500)):
 
 # ── Statistics ─────────────────────────────────────────────────────────────────
 
+# A torrent removed after it finished (e.g. Sonarr/Radarr "move on import" deletes it
+# from the client) is kept as status='deleted' with completed_at set. Statistics count
+# it as completed; deleted rows that never completed are not counted at all.
+_EFF_STATUS = "CASE WHEN status='deleted' AND completed_at IS NOT NULL THEN 'completed' ELSE status END"
+_IS_DONE = "(status='completed' OR (status='deleted' AND completed_at IS NOT NULL))"
+
+
 @router.get("/stats")
 async def get_stats():
     async with get_db() as db:
-        by_status_rows = await db.fetchall("SELECT status, COUNT(*) as count FROM torrents GROUP BY status")
-        by_status = {r["status"]: r["count"] for r in by_status_rows}
+        by_status_rows = await db.fetchall(
+            f"SELECT {_EFF_STATUS} AS status, COUNT(*) as count FROM torrents GROUP BY 1"
+        )
+        by_status = {r["status"]: r["count"] for r in by_status_rows if r["status"] != "deleted"}
 
         def _v(row, key="v"): return row[key] if row else 0
         def _c(row): return row["c"] if row else 0
 
-        size_total      = _v(await db.fetchone("SELECT COALESCE(SUM(size_bytes),0) as v FROM torrents WHERE status='completed'"))
+        size_total      = _v(await db.fetchone(f"SELECT COALESCE(SUM(size_bytes),0) as v FROM torrents WHERE {_IS_DONE}"))
         blocked         = _c(await db.fetchone("SELECT COUNT(*) as c FROM download_files WHERE blocked=1"))
         active          = _c(await db.fetchone("SELECT COUNT(*) as c FROM torrents WHERE status IN ('downloading','processing','uploading','paused')"))
         queued          = _c(await db.fetchone("SELECT COUNT(*) as c FROM torrents WHERE status='queued'"))
         error_count     = _c(await db.fetchone("SELECT COUNT(*) as c FROM torrents WHERE status='error'"))
-        completed_count = _c(await db.fetchone("SELECT COUNT(*) as c FROM torrents WHERE status='completed'"))
+        completed_count = _c(await db.fetchone(f"SELECT COUNT(*) as c FROM torrents WHERE {_IS_DONE}"))
         last_24h        = _c(await db.fetchone(f"SELECT COUNT(*) as c FROM torrents WHERE completed_at >= {_sql_now_minus('1 day')}") )
         last_7d         = _c(await db.fetchone(f"SELECT COUNT(*) as c FROM torrents WHERE completed_at >= {_sql_now_minus('7 days')}") )
         avg_dur_row     = await db.fetchone(
             """SELECT AVG(CAST((julianday(completed_at)-julianday(created_at))*86400 AS INTEGER)) as v
                FROM torrents WHERE completed_at IS NOT NULL AND created_at IS NOT NULL""")
         avg_duration    = int(_v(avg_dur_row) or 0)
-        avg_size_row    = await db.fetchone("SELECT AVG(size_bytes) as v FROM torrents WHERE status='completed' AND size_bytes>0")
+        avg_size_row    = await db.fetchone(f"SELECT AVG(size_bytes) as v FROM torrents WHERE {_IS_DONE} AND size_bytes>0")
         avg_size        = int(_v(avg_size_row) or 0)
 
         terminal     = completed_count + error_count

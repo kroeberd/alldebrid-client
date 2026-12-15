@@ -31,6 +31,9 @@ Sonarr/Radarr only move (instead of copy/hardlink) a finished torrent when it is
 ### Added — configurable HTTP port
 The port was hard-coded to 8080 in the Dockerfile `CMD`/`HEALTHCHECK`. It is now taken from the `PORT` environment variable (default `8080`; non-numeric values fall back to 8080 in `entrypoint.sh`). Healthcheck, startup banner and the compose healthcheck follow it. With bridge networking adjust the published port mapping too (`-p 8090:8090 -e PORT=8090`); with `network_mode: host` just set `PORT`.
 
+### Fixed — dashboard statistics with deleted torrents
+`GET /api/stats` and the detailed statistics summed every row including `status='deleted'` tombstones ("Total Torrents" stayed at 33 after the list was empty) and, when Sonarr/Radarr removed finished torrents (move on import), lost them from "Completed", success rate and "Total downloaded". Deleted rows that had a `completed_at` now count as completed; deleted rows that never completed are not counted.
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 
