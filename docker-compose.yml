@@ -42,8 +42,11 @@ services:
       - CONFIG_PATH=/app/config/config.json
       - DB_PATH=/app/data/alldebrid.db
       - TZ=Europe/Berlin
+      # HTTP port of the web UI / API (default 8080). With network_mode: host this
+      # is the port opened on the host; with bridge networking also adjust "ports".
+      - PORT=8080
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/api/stats"]
+      test: ["CMD-SHELL", "curl -f http://localhost:$${PORT:-8080}/api/stats"]
       interval: 30s
       timeout: 10s
       retries: 3

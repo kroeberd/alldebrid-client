@@ -28,6 +28,9 @@ Sonarr/Radarr only move (instead of copy/hardlink) a finished torrent when it is
 - **Deleted torrents no longer listed:** `GET /api/torrents` hides `status='deleted'` unless `status=deleted` is requested. The rows remain as tombstones on purpose: with a hard delete, `import_existing_magnets` would re-import still-existing AllDebrid magnets and re-download them.
 - **Settings save bar** overlapped the last form row; `#settings-form` now has bottom padding (CSS only, not verified in a browser).
 
+### Added — configurable HTTP port
+The port was hard-coded to 8080 in the Dockerfile `CMD`/`HEALTHCHECK`. It is now taken from the `PORT` environment variable (default `8080`; non-numeric values fall back to 8080 in `entrypoint.sh`). Healthcheck, startup banner and the compose healthcheck follow it. With bridge networking adjust the published port mapping too (`-p 8090:8090 -e PORT=8090`); with `network_mode: host` just set `PORT`.
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 

@@ -323,7 +323,7 @@ async def lifespan(app: FastAPI):
         mode="Docker / Unraid",
         database=_db,
         download_client=_dl,
-        web_ui=f"http://0.0.0.0:{getattr(_cfg, 'port', 8080)}",
+        web_ui=f"http://0.0.0.0:{os.getenv('PORT', '8080')}",
         auth=_au,
     )
     logger.info("Starting AllDebrid-Client v%s", _ver)

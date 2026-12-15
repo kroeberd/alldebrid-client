@@ -136,7 +136,7 @@ def _public_base_url(request: Request) -> str:
     configured = (os.getenv("PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
     if configured:
         return configured
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost:8080"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or f"localhost:{os.getenv('PORT', '8080')}"
     scheme = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
     return f"{scheme}://{host}".rstrip("/")
 
