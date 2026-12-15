@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed — undefined names (NameError on error paths)
+- `services/manager_v2.py`, `services/rules.py`: `sanitize_log_value` was called but never imported (since v1.9.3). Adding a magnet raised `NameError` right after the AllDebrid upload, so the magnet appeared on AllDebrid while the add request failed (qBit API answered `Fails.` / HTTP 400).
+- `services/manager_v2.py`: `Aria2ConnectionError` was not imported (deep sync with unreachable aria2); `_sanitize_error` only exists in `api/routes.py`, now `sanitize_exception`.
+- `services/notifications.py`: `COLOR_WARN` does not exist, now `COLOR_WARNING` ("Upload failed — re-queued" Discord message).
+
 ## [1.9.1] — 2026-05-16
 
 ### 1.9.1 — Missed v1.9.0 items: health endpoint, silent failures, error UX

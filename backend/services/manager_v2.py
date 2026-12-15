@@ -12,10 +12,11 @@ import aiofiles
 import aiohttp
 
 from core.config import AppSettings, get_settings
+from core.logging_utils import sanitize_exception, sanitize_log_value
 import aiosqlite  # noqa: F401 — used by tests via unittest.mock.patch
 from db.database import _is_postgres, get_db
 from services.alldebrid import AllDebridService, flatten_files
-from services.aria2 import Aria2Service
+from services.aria2 import Aria2ConnectionError, Aria2Service
 from services.aria2_runtime import aria2_global_options, effective_rpc_config, is_builtin_mode
 from services.extractor import archive_paths_from_downloads, get_extractor
 from services.notifications import NotificationService
@@ -2956,7 +2957,7 @@ class TorrentManager:
                 await db.commit()
             return
         except Exception as exc:
-            await self._fail_torrent(torrent_id, f"Symlink: fetch failed: {_sanitize_error(exc)}", notify=True)
+            await self._fail_torrent(torrent_id, f"Symlink: fetch failed: {sanitize_exception(exc)}", notify=True)
             return
 
         if not file_infos:
