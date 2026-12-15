@@ -116,10 +116,13 @@ async def collect_all_metrics(
 
         # ── Torrent summary ──────────────────────────────────────────────────
         torrent_rows = await db.fetchall(
-            f"SELECT status, COUNT(*) AS cnt FROM torrents WHERE 1=1 {tf_t} GROUP BY status",
+            f"""SELECT CASE WHEN status='deleted' AND completed_at IS NOT NULL THEN 'completed'
+                           ELSE status END AS status, COUNT(*) AS cnt
+                FROM torrents WHERE 1=1 {tf_t} GROUP BY 1""",
             p,
         )
-        torrent_counts = {r["status"]: _i(r["cnt"]) for r in torrent_rows}
+        # Finished-then-removed torrents count as completed; never-finished deleted ones are ignored.
+        torrent_counts = {r["status"]: _i(r["cnt"]) for r in torrent_rows if r["status"] != "deleted"}
         total_torrents = sum(torrent_counts.values())
         completed = torrent_counts.get("completed", 0)
         errors    = torrent_counts.get("error", 0)
@@ -131,7 +134,8 @@ async def collect_all_metrics(
                 COALESCE(SUM(size_bytes), 0) AS total_bytes,
                 COALESCE(AVG(size_bytes), 0) AS avg_bytes,
                 COALESCE(MAX(size_bytes), 0) AS max_bytes
-               FROM torrents WHERE status = 'completed' {tf_t}""",
+               FROM torrents
+               WHERE (status = 'completed' OR (status = 'deleted' AND completed_at IS NOT NULL)) {tf_t}""",
             p,
         ) or {}
 

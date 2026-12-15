@@ -1,5 +1,67 @@
 # Changelog
 
+## [1.9.10] — 2026-12-14
+
+Audit follow-up (security review + log analysis). Minimal patches only.
+
+### Fixed — qBittorrent API (`api/qbit.py`)
+- `GET /torrents/files` selected the non-existent column `torrents.download_folder` → `sqlite3.OperationalError` / HTTP 500 on every *arr poll. Now selects `id, name, status` (`status` was also read but never selected).
+- `POST /torrents/delete` called `delete_torrent(..., delete_files=...)`, a keyword that does not exist (`TypeError`, swallowed, still answered "Ok."). Now calls `delete_torrent(id)`. `deleteFiles=true` removes the torrent's download folder (see below).
+- `POST /torrents/createCategory` was missing (405 via the static-files mount). Added; `addCategory` stays as a legacy alias.
+- Category is now `torrents.label` (was `source`, which `setCategory` overwrote). `torrents/add`, `setCategory`, `torrents/info?category=` and `torrents/categories` use it.
+- `GET /sync/maindata` called the `torrents/info` handler without arguments, so FastAPI `Query` defaults leaked in as values. Arguments are now passed explicitly.
+
+- `POST /auth/login` never set the `SID` cookie and, with web-UI auth enabled, Sonarr/Radarr could not log in at all (they use the qBittorrent login form, the auth middleware only accepted HTTP Basic → 401 → "Failed to connect to qBittorrent"). Login now checks `auth_username`/`auth_password` (returns `Fails.` on mismatch), issues an in-memory `SID` cookie, and the middleware accepts that cookie for `/api/v2/*`.
+
+- `POST /torrents/add`: the final "Fails." (HTTP 400) path logged nothing. It now logs a WARNING with content-type and form field names, and a new fallback accepts a `.torrent` upload or `magnet:` value under any multipart field name.
+
+- **Root cause of "magnet add failed: name 'sanitize_log_value' is not defined":** `services/manager_v2.py` and `services/rules.py` called `sanitize_log_value` without importing it. The NameError fired right after the AllDebrid upload, so the magnet was added there but the client answered `Fails.` (HTTP 400).
+- Same class of bug, found with a static undefined-name scan: `Aria2ConnectionError` (not imported, `manager_v2`), `_sanitize_error` (only exists in `api/routes.py`, now `sanitize_exception`), `COLOR_WARN` (is `COLOR_WARNING`, `notifications.py`). Each would raise `NameError` on its error path.
+
+- `GET /torrents/info` (and `/sync/maindata`) also returned torrents with `status='deleted'` as `missingFiles`, so items removed in the Sonarr/Radarr queue kept coming back. They are now excluded. Together with the working `/torrents/delete` (see above) a removal in the *arr queue now sticks; re-adding the same release revives the row via the existing upsert.
+
+### Added — optional "Move files on import" (`qbit_import_move`, default off)
+Sonarr/Radarr only move (instead of copy/hardlink) a finished torrent when it is in state `pausedUP`/`stoppedUP`, the client's seed limit counts as reached and "Remove Completed" is on (see Sonarr `QBittorrent.cs`, `CanMoveFiles`). The emulation reported `uploading` ("still seeding"), so they always copied. With the setting on, completed torrents are reported as `pausedUP`, `/app/preferences` advertises `max_ratio_enabled=true, max_ratio=0, max_ratio_act=1`, and torrent objects carry `ratio_limit=-2`. After import the *arr removes the torrent via `/torrents/delete` (files are not touched, see `deleteFiles` above). Untested against a live Sonarr/Radarr.
+
+### Added/Fixed — UI and import behaviour
+- **Import of foreign magnets is now optional** (`import_existing_alldebrid`, default on = unchanged). `import_existing_magnets()` used to insert and download *every* magnet on the AllDebrid account (`source="alldebrid_existing"`) on startup and every full-sync interval. With the setting off, only magnets already known to the client are handled. The manual "Import existing" / recovery buttons pass `force=True` and still import. Rows imported earlier stay; remove them in the UI.
+- **Deleted torrents no longer listed:** `GET /api/torrents` hides `status='deleted'` unless `status=deleted` is requested. The rows remain as tombstones on purpose: with a hard delete, `import_existing_magnets` would re-import still-existing AllDebrid magnets and re-download them.
+- **Settings save bar** overlapped the last form row; `#settings-form` now has bottom padding (CSS only, not verified in a browser).
+
+### Added — purge buttons
+- Event log: `DELETE /api/events` + "🗑 Purge" button (Events view). Only the log is cleared.
+- Torrents: `POST /api/torrents/purge-deleted?from_alldebrid=` + "🗑 Purge deleted" button (Torrents view toolbar). Permanently removes `status='deleted'` tombstones with their files/events; they then disappear from the statistics. A best-effort AllDebrid delete is repeated per row (finished downloads are normally already removed there), so a magnet whose earlier removal failed cannot be re-imported.
+
+### Changed — compose configuration moved to `.env`
+`docker-compose.yml` no longer contains user values: PUID, PGID, UMASK, TZ, PORT, CORS_ORIGINS, PUBLIC_BASE_URL and the three host paths are read as `${VAR:-default}` from `.env` (template: `.env.example`). Updating the compose file therefore never overwrites local settings. New volume variables: `DATA_DIR`, `CONFIG_DIR` (defaults unchanged) and `DOWNLOAD_DIR` (new mount `/download`, default `./download`). If you already mount `/download` yourself (e.g. in an override file) set `DOWNLOAD_DIR` to that path or remove your own mount to avoid a duplicate mount point.
+
+### Added — configurable HTTP port
+The port was hard-coded to 8080 in the Dockerfile `CMD`/`HEALTHCHECK`. It is now taken from the `PORT` environment variable (default `8080`; non-numeric values fall back to 8080 in `entrypoint.sh`). Healthcheck, startup banner and the compose healthcheck follow it. With bridge networking adjust the published port mapping too (`-p 8090:8090 -e PORT=8090`); with `network_mode: host` just set `PORT`.
+
+### Fixed — dashboard statistics with deleted torrents
+`GET /api/stats` and the detailed statistics summed every row including `status='deleted'` tombstones ("Total Torrents" stayed at 33 after the list was empty) and, when Sonarr/Radarr removed finished torrents (move on import), lost them from "Completed", success rate and "Total downloaded". Deleted rows that had a `completed_at` now count as completed; deleted rows that never completed are not counted.
+
+### Fixed — leftover download sub-folder after Sonarr/Radarr import
+After a move, Sonarr/Radarr remove the torrent with `deleteFiles=true`; the client ignored it, so the (empty or sample-only) folder under the download dir stayed. `/torrents/delete` now removes the torrent folder (`torrents.local_path`) when `deleteFiles=true`, like qBittorrent. Guarded: only a directory strictly inside `download_folder` is ever removed (never the root, never anything outside, symlinks resolved). Without `deleteFiles` nothing is touched.
+
+### Fixed — torrent stayed "queued" while aria2 was downloading
+The torrent status was set to `queued` when its files were handed to aria2 and only changed again on completion (file rows were updated, the torrent row was not). `sync_aria2_downloads` now sets the torrent to `downloading` as soon as one of its files is `active` in aria2 (and back to `queued` if all files are waiting again); `_finalize_aria2_torrent` no longer overwrites it with `queued`. Note: aria2's `file-allocation=falloc` (default, Settings → Download) can make the first seconds/minutes of a large file look idle on filesystems without native fallocate (FUSE/shfs/NFS); `none` avoids that.
+
+### Fixed — AllDebrid
+- `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
+
+### Security
+- `GET /api/settings` masks credentials (API keys, passwords, tokens, webhook URLs) as `********`; `PUT /api/settings` keeps the stored value when the mask is sent back. `/webhooks/test` resolves masked values from the stored config.
+- CORS: `allow_credentials` is now `False` (was `True` together with `*`). Origins can be restricted via env `CORS_ORIGINS` (comma separated).
+- `/api/webhooks/test` only accepts `http(s)://` URLs.
+- `/api/mediainfo` path check uses `Path.is_relative_to` (`/download-evil` no longer passes the `/download` prefix check).
+- A startup warning is logged when authentication is disabled (still the default).
+
+### Docs
+- `SECURITY.md`: supported versions and advisory link corrected; Dockerfile version label updated.
+
+Not changed (documented limitations): auth stays off by default; other unknown `/api/v2/*` POST paths still return 405 because of the `/` static mount.
+
 ## [1.9.1] — 2026-05-16
 
 ### 1.9.1 — Missed v1.9.0 items: health endpoint, silent failures, error UX

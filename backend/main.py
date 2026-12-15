@@ -323,10 +323,15 @@ async def lifespan(app: FastAPI):
         mode="Docker / Unraid",
         database=_db,
         download_client=_dl,
-        web_ui=f"http://0.0.0.0:{getattr(_cfg, 'port', 8080)}",
+        web_ui=f"http://0.0.0.0:{os.getenv('PORT', '8080')}",
         auth=_au,
     )
     logger.info("Starting AllDebrid-Client v%s", _ver)
+    if _au == "disabled":
+        logger.warning(
+            "SECURITY: web UI/API authentication is disabled (auth_username/auth_password unset). "
+            "Anyone who can reach this port has full control. Enable auth in Settings or keep the port private."
+        )
 
     # 0. Validate and sanitise config — fix obvious misconfigurations before anything else
     try:
@@ -455,8 +460,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()],
+    allow_credentials=False,  # "*" + credentials is unsafe; Basic Auth is not cookie-based
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -491,6 +496,15 @@ async def basic_auth_middleware(request: Request, call_next):
     # Exempt health/version endpoints (e.g. Unraid health check)
     if request.url.path in _AUTH_EXEMPT:
         return await call_next(request)
+
+    # qBittorrent emulation: /auth/login validates the credentials itself, and
+    # later requests from Sonarr/Radarr carry the SID cookie it issued.
+    if request.url.path == "/api/v2/auth/login":
+        return await call_next(request)
+    if request.url.path.startswith("/api/v2/"):
+        from api.qbit import has_valid_session
+        if has_valid_session(request):
+            return await call_next(request)
 
     # Check Authorization header
     auth_header = request.headers.get("Authorization", "")

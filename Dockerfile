@@ -3,7 +3,7 @@ FROM python:3.12-slim
 WORKDIR /app
 
 LABEL org.opencontainers.image.title="AllDebrid-Client"
-LABEL org.opencontainers.image.version="1.8.19"
+LABEL org.opencontainers.image.version="1.9.10"
 LABEL org.opencontainers.image.description="Automated torrent downloading via AllDebrid with a branded web UI"
 
 # System deps + gosu (for PUID/PGID user-switching)
@@ -33,10 +33,13 @@ RUN chmod +x /entrypoint.sh
 RUN mkdir -p /app/data/watch /app/data/processed /app/data/downloads /app/config /download && \
     chown -R 99:100 /app /download
 
+# HTTP port of the web UI / API. Override at runtime with -e PORT=... (with
+# network_mode: host the container binds this port directly on the host).
+ENV PORT=8080
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD curl -f http://localhost:8080/api/health || exit 1
+  CMD curl -f http://localhost:${PORT:-8080}/api/health || exit 1
 
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1"]

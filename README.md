@@ -77,7 +77,7 @@ cd alldebrid-client
 docker compose up -d
 ```
 
-Open **http://localhost:8080** → Settings → enter your AllDebrid API key.
+Open **http://localhost:8080** (change the port with the `PORT` environment variable, default `8080`) → Settings → enter your AllDebrid API key.
 
 ### Docker run
 

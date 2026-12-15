@@ -41,6 +41,8 @@ import logging
 import re
 from typing import Any
 
+from core.logging_utils import sanitize_log_value
+
 logger = logging.getLogger("alldebrid.rules")
 
 _GB = 1024 ** 3

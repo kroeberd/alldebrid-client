@@ -15,6 +15,12 @@
 
 set -e
 
+# HTTP port (used by the default CMD and the healthcheck): must be numeric.
+case "${PORT:-8080}" in
+    *[!0-9]*) echo "[entrypoint] invalid PORT='${PORT}', using 8080"; PORT=8080 ;;
+esac
+export PORT="${PORT:-8080}"
+
 PUID="${PUID:-99}"
 PGID="${PGID:-100}"
 

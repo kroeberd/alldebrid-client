@@ -961,6 +961,27 @@ async function loadEvents() {
   } catch(e) { toast(sanitizeErrorMsg(e.message),'error'); }
 }
 
+async function purgeEvents() {
+  if (!confirm('Delete the entire event log? This cannot be undone.')) return;
+  try {
+    const r = await api('DELETE', '/events');
+    toast(`${r.deleted} event(s) deleted`, 'success');
+    loadEvents();
+  } catch(e) { toast(sanitizeErrorMsg(e.message), 'error'); }
+}
+
+async function purgeDeletedTorrents() {
+  if (!confirm('Permanently remove all deleted torrents from the database?\n\n' +
+      'They disappear from the statistics (Total / Completed / Total downloaded). ' +
+      'This cannot be undone.')) return;
+  try {
+    const r = await api('POST', '/torrents/purge-deleted');
+    toast(`${r.purged} torrent(s) purged`, 'success');
+    loadStats().catch(()=>{});
+    loadTorrents();
+  } catch(e) { toast(sanitizeErrorMsg(e.message), 'error'); }
+}
+
 function filterEvents() {
   const el = document.getElementById('event-list');
   const q   = (document.getElementById('ev-search')?.value || '').toLowerCase();
@@ -1209,6 +1230,12 @@ function renderSettings() {
             <label class="form-label">Full AllDebrid Sync Interval (minutes)</label>
             <input class="input" type="number" id="s-full_sync_interval_minutes" value="${s.full_sync_interval_minutes??5}" min="0" max="1440"/>
             <span class="form-hint">Reconciles all known AllDebrid magnets. 0 = disabled.</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label toggle-label"><span>Import magnets not added via this client</span>
+              <label class="tswitch"><input type="checkbox" id="s-import_existing_alldebrid" ${s.import_existing_alldebrid!==false?'checked':''}/><span class="tslider"></span></label>
+            </label>
+            <span class="form-hint">On: every ready magnet on your AllDebrid account is imported and downloaded. Off: only torrents requested through this client (UI, watch folder, Sonarr/Radarr, Jackett) are handled. The manual "Import existing" button always imports.</span>
           </div>
           <div class="form-group">
             <label class="form-label">aria2 Retry Count</label>
@@ -1687,6 +1714,10 @@ function renderSettings() {
           <div class="toggle-row">
             <div class="toggle-info"><div class="tl">Enable Sonarr</div><div class="ts">Trigger RescanSeries after download completes</div></div>
             <label class="toggle"><input type="checkbox" id="s-sonarr_enabled" ${s.sonarr_enabled?'checked':''}><div class="ttrack"></div></label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-info"><div class="tl">Move files on import (qBit API)</div><div class="ts">Report finished downloads as "stopped" so Sonarr/Radarr move the files and remove the torrent instead of copying/hardlinking. Requires the qBittorrent client entry in Sonarr/Radarr with "Remove Completed" enabled.</div></div>
+            <label class="toggle"><input type="checkbox" id="s-qbit_import_move" ${s.qbit_import_move?'checked':''}><div class="ttrack"></div></label>
           </div>
           <div class="form-group">
             <label class="form-label">Sonarr URL</label>
@@ -2334,12 +2365,13 @@ function getFormSettings() {
     discord_notify_error: c('discord_notify_error'),
     discord_notify_update: c('discord_notify_update'),
     update_check_interval_hours: n('update_check_interval_hours', 12),
-    sonarr_enabled: c('sonarr_enabled'), sonarr_url: t('sonarr_url'), sonarr_api_key: t('sonarr_api_key'),
+    qbit_import_move: c('qbit_import_move'), sonarr_enabled: c('sonarr_enabled'), sonarr_url: t('sonarr_url'), sonarr_api_key: t('sonarr_api_key'),
     radarr_enabled: c('radarr_enabled'), radarr_url: t('radarr_url'), radarr_api_key: t('radarr_api_key'),
     torrent_labels: (t('torrent_labels_raw')||'').split(',').map(s=>s.trim()).filter(Boolean),
     stuck_download_timeout_hours: n('stuck_download_timeout_hours'),
     alldebrid_rate_limit_per_minute: n('alldebrid_rate_limit_per_minute'),
     full_sync_interval_minutes: n('full_sync_interval_minutes'),
+    import_existing_alldebrid: c('import_existing_alldebrid', true),
     backup_enabled: c('backup_enabled'), backup_folder: t('backup_folder'),
     backup_interval_hours: n('backup_interval_hours'), backup_keep_days: n('backup_keep_days'),
     db_backup_enabled: c('db_backup_enabled'), db_backup_folder: t('db_backup_folder'),

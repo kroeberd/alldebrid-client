@@ -136,7 +136,7 @@ def _public_base_url(request: Request) -> str:
     configured = (os.getenv("PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
     if configured:
         return configured
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost:8080"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or f"localhost:{os.getenv('PORT', '8080')}"
     scheme = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
     return f"{scheme}://{host}".rstrip("/")
 
@@ -169,9 +169,22 @@ def _is_public_url(url: str) -> bool:
 
 # ── Settings ───────────────────────────────────────────────────────────────────
 
+_SECRET_MASK = "********"
+_SECRET_HINTS = ("api_key", "secret", "password", "token", "webhook")
+
+
+def _secret_fields(fields) -> list:
+    """Setting names holding credentials; webhook URLs embed tokens too."""
+    return [f for f in fields if any(h in f for h in _SECRET_HINTS)
+            and f != "extraction_password" and not f.endswith(("_enabled", "_events"))]
+
+
 @router.get("/settings")
 async def get_settings_ep():
     data = get_settings().model_dump()
+    for f in _secret_fields(data):
+        if isinstance(data[f], str) and data[f]:
+            data[f] = _SECRET_MASK
     env_db_type = os.getenv("DB_TYPE", "").strip()
     if env_db_type == "postgres_internal":
         data["db_type"] = "postgres_internal"
@@ -241,6 +254,11 @@ async def version_check():
 @router.put("/settings")
 async def update_settings(new: AppSettings):
     previous = get_settings()
+    # Masked secrets round-trip from GET /settings: keep the stored value.
+    keep = {f: getattr(previous, f) for f in _secret_fields(type(new).model_fields)
+            if getattr(new, f, None) == _SECRET_MASK}
+    if keep:
+        new = new.model_copy(update=keep)
     env_db_type = os.getenv("DB_TYPE", "").strip()
     if env_db_type == "postgres_internal":
         new = new.model_copy(update={"db_type": "postgres"})
@@ -580,6 +598,10 @@ async def list_torrents(
         if status:
             clauses.append("t.status = ?")
             params.append(status)
+        else:
+            # Removed torrents stay in the DB as tombstones (duplicate prevention,
+            # stops AllDebrid re-import) but are hidden unless asked for explicitly.
+            clauses.append("t.status != 'deleted'")
 
         if search:
             clauses.append(
@@ -640,7 +662,7 @@ async def check_torrent_duplicate(body: dict):
 
 @router.post("/torrents/import-existing")
 async def import_existing():
-    results = await manager.import_existing_magnets()
+    results = await manager.import_existing_magnets(force=True)
     return {"imported": len(results), "items": results}
 
 
@@ -709,7 +731,7 @@ async def recover_all_ready():
                 reset_count = len(ids)
 
         # Step 2: Import and dispatch all ready AllDebrid magnets.
-        result = await manager.import_existing_magnets()
+        result = await manager.import_existing_magnets(force=True)
         started = sum(1 for r in result if r.get("should_queue") and r.get("status") == "ready")
         # Build breakdown for diagnosis
         from collections import Counter
@@ -1014,30 +1036,79 @@ async def get_events(limit: int = Query(200, le=500)):
         )
 
 
+@router.delete("/events")
+async def purge_events():
+    """Delete the whole event log (audit entries only; torrents are untouched)."""
+    async with get_db() as db:
+        row = await db.fetchone("SELECT COUNT(*) AS c FROM events")
+        await db.execute("DELETE FROM events")
+        await db.commit()
+    return {"ok": True, "deleted": int(row["c"]) if row else 0}
+
+
+@router.post("/torrents/purge-deleted")
+async def purge_deleted_torrents(from_alldebrid: bool = True):
+    """Permanently remove torrents with status 'deleted' (and their files/events) from the DB.
+
+    These rows are tombstones: they feed the statistics. Purging them drops that history.
+    Finished downloads are normally already removed from AllDebrid (see
+    ``_delete_magnet_after_completion``); with ``from_alldebrid`` (default) a best-effort
+    delete is repeated for each row, so a magnet whose earlier removal failed cannot be
+    re-imported later. An already-deleted magnet counts as success.
+    """
+    async with get_db() as db:
+        rows = await db.fetchall("SELECT id, alldebrid_id FROM torrents WHERE status='deleted'")
+    ad_removed = 0
+    if from_alldebrid:
+        for ad_id in {str(r["alldebrid_id"]) for r in rows if r.get("alldebrid_id")}:
+            try:
+                if await manager.ad().delete_magnet(ad_id):
+                    ad_removed += 1
+            except Exception as exc:
+                logger.debug("purge-deleted: AllDebrid delete failed for %s: %s", ad_id, exc)
+    async with get_db() as db:
+        sub = "(SELECT id FROM torrents WHERE status='deleted')"
+        await db.execute(f"DELETE FROM events WHERE torrent_id IN {sub}")
+        await db.execute(f"DELETE FROM download_files WHERE torrent_id IN {sub}")
+        await db.execute("DELETE FROM torrents WHERE status='deleted'")
+        await db.commit()
+    logger.info("Purged %d deleted torrent(s) from the database (AllDebrid magnets removed: %d)", len(rows), ad_removed)
+    return {"ok": True, "purged": len(rows), "alldebrid_removed": ad_removed}
+
+
 # ── Statistics ─────────────────────────────────────────────────────────────────
+
+# A torrent removed after it finished (e.g. Sonarr/Radarr "move on import" deletes it
+# from the client) is kept as status='deleted' with completed_at set. Statistics count
+# it as completed; deleted rows that never completed are not counted at all.
+_EFF_STATUS = "CASE WHEN status='deleted' AND completed_at IS NOT NULL THEN 'completed' ELSE status END"
+_IS_DONE = "(status='completed' OR (status='deleted' AND completed_at IS NOT NULL))"
+
 
 @router.get("/stats")
 async def get_stats():
     async with get_db() as db:
-        by_status_rows = await db.fetchall("SELECT status, COUNT(*) as count FROM torrents GROUP BY status")
-        by_status = {r["status"]: r["count"] for r in by_status_rows}
+        by_status_rows = await db.fetchall(
+            f"SELECT {_EFF_STATUS} AS status, COUNT(*) as count FROM torrents GROUP BY 1"
+        )
+        by_status = {r["status"]: r["count"] for r in by_status_rows if r["status"] != "deleted"}
 
         def _v(row, key="v"): return row[key] if row else 0
         def _c(row): return row["c"] if row else 0
 
-        size_total      = _v(await db.fetchone("SELECT COALESCE(SUM(size_bytes),0) as v FROM torrents WHERE status='completed'"))
+        size_total      = _v(await db.fetchone(f"SELECT COALESCE(SUM(size_bytes),0) as v FROM torrents WHERE {_IS_DONE}"))
         blocked         = _c(await db.fetchone("SELECT COUNT(*) as c FROM download_files WHERE blocked=1"))
         active          = _c(await db.fetchone("SELECT COUNT(*) as c FROM torrents WHERE status IN ('downloading','processing','uploading','paused')"))
         queued          = _c(await db.fetchone("SELECT COUNT(*) as c FROM torrents WHERE status='queued'"))
         error_count     = _c(await db.fetchone("SELECT COUNT(*) as c FROM torrents WHERE status='error'"))
-        completed_count = _c(await db.fetchone("SELECT COUNT(*) as c FROM torrents WHERE status='completed'"))
+        completed_count = _c(await db.fetchone(f"SELECT COUNT(*) as c FROM torrents WHERE {_IS_DONE}"))
         last_24h        = _c(await db.fetchone(f"SELECT COUNT(*) as c FROM torrents WHERE completed_at >= {_sql_now_minus('1 day')}") )
         last_7d         = _c(await db.fetchone(f"SELECT COUNT(*) as c FROM torrents WHERE completed_at >= {_sql_now_minus('7 days')}") )
         avg_dur_row     = await db.fetchone(
             """SELECT AVG(CAST((julianday(completed_at)-julianday(created_at))*86400 AS INTEGER)) as v
                FROM torrents WHERE completed_at IS NOT NULL AND created_at IS NOT NULL""")
         avg_duration    = int(_v(avg_dur_row) or 0)
-        avg_size_row    = await db.fetchone("SELECT AVG(size_bytes) as v FROM torrents WHERE status='completed' AND size_bytes>0")
+        avg_size_row    = await db.fetchone(f"SELECT AVG(size_bytes) as v FROM torrents WHERE {_IS_DONE} AND size_bytes>0")
         avg_size        = int(_v(avg_size_row) or 0)
 
         terminal     = completed_count + error_count
@@ -2379,9 +2450,9 @@ async def get_mediainfo_endpoint(path: str = Query(..., description="Local file 
     from pathlib import Path as _Path
     # Security: only allow paths inside configured download folder
     cfg = load_settings()
-    dl_root = str(_Path(getattr(cfg, "download_folder", "/download")).resolve())
+    dl_root = _Path(getattr(cfg, "download_folder", "/download")).resolve()
     resolved = str(_Path(path).resolve())
-    if not resolved.startswith(dl_root):
+    if not _Path(resolved).is_relative_to(dl_root):
         raise HTTPException(403, "Path outside download folder")
     if not _Path(resolved).is_file():
         raise HTTPException(404, "File not found")
@@ -2399,8 +2470,15 @@ async def test_webhook(body: dict):
     """
     url    = str(body.get("url") or "")
     secret = str(body.get("secret") or "")
+    # The UI only ever sees masked secrets; resolve them from the stored config.
+    if url == _SECRET_MASK:
+        url = str(get_settings().webhook_on_complete or "")
+    if secret == _SECRET_MASK:
+        secret = str(get_settings().webhook_secret or "")
     if not url:
         raise HTTPException(400, "url is required")
+    if not url.lower().startswith(("http://", "https://")):
+        raise HTTPException(400, "url must start with http:// or https://")
     from services.webhook_actions import fire, EVENT_COMPLETE
     ok = await fire(
         EVENT_COMPLETE,
