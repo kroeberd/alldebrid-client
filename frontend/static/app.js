@@ -1688,6 +1688,10 @@ function renderSettings() {
             <div class="toggle-info"><div class="tl">Enable Sonarr</div><div class="ts">Trigger RescanSeries after download completes</div></div>
             <label class="toggle"><input type="checkbox" id="s-sonarr_enabled" ${s.sonarr_enabled?'checked':''}><div class="ttrack"></div></label>
           </div>
+          <div class="toggle-row">
+            <div class="toggle-info"><div class="tl">Move files on import (qBit API)</div><div class="ts">Report finished downloads as "stopped" so Sonarr/Radarr move the files and remove the torrent instead of copying/hardlinking. Requires the qBittorrent client entry in Sonarr/Radarr with "Remove Completed" enabled.</div></div>
+            <label class="toggle"><input type="checkbox" id="s-qbit_import_move" ${s.qbit_import_move?'checked':''}><div class="ttrack"></div></label>
+          </div>
           <div class="form-group">
             <label class="form-label">Sonarr URL</label>
             <div class="test-row">
@@ -2334,7 +2338,7 @@ function getFormSettings() {
     discord_notify_error: c('discord_notify_error'),
     discord_notify_update: c('discord_notify_update'),
     update_check_interval_hours: n('update_check_interval_hours', 12),
-    sonarr_enabled: c('sonarr_enabled'), sonarr_url: t('sonarr_url'), sonarr_api_key: t('sonarr_api_key'),
+    qbit_import_move: c('qbit_import_move'), sonarr_enabled: c('sonarr_enabled'), sonarr_url: t('sonarr_url'), sonarr_api_key: t('sonarr_api_key'),
     radarr_enabled: c('radarr_enabled'), radarr_url: t('radarr_url'), radarr_api_key: t('radarr_api_key'),
     torrent_labels: (t('torrent_labels_raw')||'').split(',').map(s=>s.trim()).filter(Boolean),
     stuck_download_timeout_hours: n('stuck_download_timeout_hours'),

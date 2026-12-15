@@ -67,6 +67,10 @@ _STATUS_MAP: dict[str, str] = {
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _qbit_state(status: str) -> str:
+    if status == "completed" and getattr(get_settings(), "qbit_import_move", False):
+        # "pausedUP" = finished and no longer seeding. Sonarr/Radarr only move
+        # (instead of copy/hardlink) files of torrents in this state.
+        return "pausedUP"
     return _STATUS_MAP.get(status, "unknown")
 
 
@@ -114,6 +118,9 @@ def _torrent_row_to_qbit(row: dict) -> dict:
         "availability":       1.0 if status == "completed" else 0.0,
         "max_ratio":          -1,
         "max_seeding_time":   -1,
+        "ratio_limit":        -2,   # -2 = use the global limit from /app/preferences
+        "seeding_time_limit": -2,
+        "inactive_seeding_time_limit": -2,
         "auto_tmm":           False,
         "time_active":        0,
         "seeding_time":       0,
@@ -205,6 +212,12 @@ async def qbit_preferences():
         "proxy_type":                 0,
         "web_ui_port":                8080,
         "web_ui_username":            "admin",
+        # Seed limit "already reached" (ratio is always 0) + action "remove": lets
+        # *arr treat finished torrents as removable. Only advertised when enabled.
+        "max_ratio_enabled":          bool(getattr(cfg, "qbit_import_move", False)),
+        "max_ratio":                  0.0,
+        "max_ratio_act":              1,
+        "max_seeding_time_enabled":   False,
         "bypass_local_auth":          True,
         "bypass_auth_subnet_whitelist_enabled": False,
         "add_trackers_enabled":       False,

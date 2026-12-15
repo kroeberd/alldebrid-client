@@ -20,6 +20,9 @@ Audit follow-up (security review + log analysis). Minimal patches only.
 
 - `GET /torrents/info` (and `/sync/maindata`) also returned torrents with `status='deleted'` as `missingFiles`, so items removed in the Sonarr/Radarr queue kept coming back. They are now excluded. Together with the working `/torrents/delete` (see above) a removal in the *arr queue now sticks; re-adding the same release revives the row via the existing upsert.
 
+### Added — optional "Move files on import" (`qbit_import_move`, default off)
+Sonarr/Radarr only move (instead of copy/hardlink) a finished torrent when it is in state `pausedUP`/`stoppedUP`, the client's seed limit counts as reached and "Remove Completed" is on (see Sonarr `QBittorrent.cs`, `CanMoveFiles`). The emulation reported `uploading` ("still seeding"), so they always copied. With the setting on, completed torrents are reported as `pausedUP`, `/app/preferences` advertises `max_ratio_enabled=true, max_ratio=0, max_ratio_act=1`, and torrent objects carry `ratio_limit=-2`. After import the *arr removes the torrent via `/torrents/delete` (files are not touched, see `deleteFiles` above). Untested against a live Sonarr/Radarr.
+
 ### Fixed — AllDebrid
 - `delete_magnet` treats `MAGNET_INVALID_ID` (already deleted) as success instead of logging an ERROR.
 
