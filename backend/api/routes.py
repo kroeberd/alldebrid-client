@@ -1047,13 +1047,14 @@ async def purge_events():
 
 
 @router.post("/torrents/purge-deleted")
-async def purge_deleted_torrents(from_alldebrid: bool = False):
+async def purge_deleted_torrents(from_alldebrid: bool = True):
     """Permanently remove torrents with status 'deleted' (and their files/events) from the DB.
 
-    These rows are tombstones: they feed the statistics and stop AllDebrid magnets that
-    still exist from being re-imported. Purging them drops the history. With
-    ``from_alldebrid`` the magnets are also deleted on AllDebrid (best effort), so they
-    cannot be re-imported either.
+    These rows are tombstones: they feed the statistics. Purging them drops that history.
+    Finished downloads are normally already removed from AllDebrid (see
+    ``_delete_magnet_after_completion``); with ``from_alldebrid`` (default) a best-effort
+    delete is repeated for each row, so a magnet whose earlier removal failed cannot be
+    re-imported later. An already-deleted magnet counts as success.
     """
     async with get_db() as db:
         rows = await db.fetchall("SELECT id, alldebrid_id FROM torrents WHERE status='deleted'")

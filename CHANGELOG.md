@@ -30,7 +30,7 @@ Sonarr/Radarr only move (instead of copy/hardlink) a finished torrent when it is
 
 ### Added — purge buttons
 - Event log: `DELETE /api/events` + "🗑 Purge" button (Events view). Only the log is cleared.
-- Torrents: `POST /api/torrents/purge-deleted?from_alldebrid=` + "🗑 Purge deleted" button (Torrents view toolbar). Permanently removes `status='deleted'` tombstones with their files/events; they then disappear from the statistics. Optionally deletes the magnets on AllDebrid too, otherwise "Import magnets not added via this client" (if on) would re-import still-existing ones.
+- Torrents: `POST /api/torrents/purge-deleted?from_alldebrid=` + "🗑 Purge deleted" button (Torrents view toolbar). Permanently removes `status='deleted'` tombstones with their files/events; they then disappear from the statistics. A best-effort AllDebrid delete is repeated per row (finished downloads are normally already removed there), so a magnet whose earlier removal failed cannot be re-imported.
 
 ### Changed — compose configuration moved to `.env`
 `docker-compose.yml` no longer contains user values: PUID, PGID, UMASK, TZ, PORT, CORS_ORIGINS, PUBLIC_BASE_URL and the three host paths are read as `${VAR:-default}` from `.env` (template: `.env.example`). Updating the compose file therefore never overwrites local settings. New volume variables: `DATA_DIR`, `CONFIG_DIR` (defaults unchanged) and `DOWNLOAD_DIR` (new mount `/download`, default `./download`). If you already mount `/download` yourself (e.g. in an override file) set `DOWNLOAD_DIR` to that path or remove your own mount to avoid a duplicate mount point.
